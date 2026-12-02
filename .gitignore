@@ -1,0 +1,31 @@
+# Gradle & build outputs
+.gradle/
+build/
+**/build/
+local.properties
+
+# Android binaries & signing material (never commit APKs or keystores)
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+*.jks
+*.keystore
+*.p12
+*.pem
+key.properties
+
+# Captured device dumps & proprietary pulls
+inspect/
+**/inspect/
+capture/
+**/capture/
+
+# IDE & OS metadata
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+*.swp
+*~
