@@ -41,12 +41,19 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_1_8
-        targetCompatibility = JavaVersion.VERSION_1_8
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
     }
 
     lint {
         disable += setOf("ExpiredTargetSdkVersion", "OldTargetApi")
         abortOnError = false
     }
+}
+
+configurations.configureEach {
+    // Pure Java module targeting Android 4.2.2 (API 17): omit auto-added Kotlin stdlib.
+    exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib")
+    exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib-jdk7")
+    exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib-jdk8")
 }
