@@ -13,6 +13,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
@@ -41,6 +42,8 @@ public final class OtaInstaller {
     private static final long INSTALL_LOCK_WINDOW_MS = 90_000L;
     private static final String OTA_LOG_PATH = DiagContract.PUBLIC_DIAG_DIR + "/last_ota.log";
     private static final String OTA_BUSY_PATH = DiagContract.PUBLIC_DIAG_DIR + "/.ota_busy";
+    private static final String RUNTIME_TOKEN_FILENAME = "ota.token";
+    private static final Object RUNTIME_TOKEN_LOCK = new Object();
 
     public static final Set<String> ALLOWED_PACKAGES = Collections.unmodifiableSet(
             new HashSet<String>(Arrays.asList(
@@ -63,6 +66,98 @@ public final class OtaInstaller {
 
     private OtaInstaller() {}
 
+    /**
+     * Resolves active OTA bearer secret: build-time OtaSecrets.OTA_TOKEN takes precedence
+     * if >= 16 chars; otherwise falls back to app-private 0600 files/ota.token generated
+     * locally on the head unit. Returns "" (OTA disabled) if neither is configured.
+     */
+    public static String resolveOtaToken(Context ctx) {
+        String buildTok = safeTrim(OtaSecrets.OTA_TOKEN);
+        if (buildTok.length() >= 16) {
+            return buildTok;
+        }
+        if (ctx != null) {
+            synchronized (RUNTIME_TOKEN_LOCK) {
+                File f = new File(ctx.getApplicationContext().getFilesDir(), RUNTIME_TOKEN_FILENAME);
+                String localTok = safeTrim(readSmallFile(f.getAbsolutePath(), 256));
+                if (localTok.length() >= 16) {
+                    return localTok;
+                }
+            }
+        }
+        return "";
+    }
+
+    public static String getOtaTokenSource(Context ctx) {
+        if (safeTrim(OtaSecrets.OTA_TOKEN).length() >= 16) {
+            return "build";
+        }
+        if (ctx != null) {
+            synchronized (RUNTIME_TOKEN_LOCK) {
+                File f = new File(ctx.getApplicationContext().getFilesDir(), RUNTIME_TOKEN_FILENAME);
+                if (safeTrim(readSmallFile(f.getAbsolutePath(), 256)).length() >= 16) {
+                    return "local_file";
+                }
+            }
+        }
+        return "disabled";
+    }
+
+    public static String generateAndSaveRuntimeToken(Context ctx) {
+        if (ctx == null) return "";
+        synchronized (RUNTIME_TOKEN_LOCK) {
+            FileOutputStream fos = null;
+            try {
+                byte[] rnd = new byte[16];
+                new SecureRandom().nextBytes(rnd);
+                String token = bytesToHexLower(rnd);
+
+                File dir = ctx.getApplicationContext().getFilesDir();
+                if (!dir.exists()) dir.mkdirs();
+                File tmp = new File(dir, RUNTIME_TOKEN_FILENAME + ".tmp");
+                File dst = new File(dir, RUNTIME_TOKEN_FILENAME);
+                fos = new FileOutputStream(tmp, false);
+                fos.write((token + "\n").getBytes("UTF-8"));
+                fos.flush();
+                fos.close();
+                fos = null;
+
+                tmp.setReadable(false, false);
+                tmp.setReadable(true, true);
+                tmp.setWritable(false, false);
+                tmp.setWritable(true, true);
+                if (!tmp.renameTo(dst)) {
+                    if (dst.exists()) dst.delete();
+                    if (!tmp.renameTo(dst)) {
+                        deleteQuietly(tmp);
+                        return "";
+                    }
+                }
+                dst.setReadable(false, false);
+                dst.setReadable(true, true);
+                dst.setWritable(false, false);
+                dst.setWritable(true, true);
+                Log.i(TAG, "Generated local private 0600 OTA token");
+                return token;
+            } catch (Throwable t) {
+                Log.e(TAG, "Failed generating local OTA token", t);
+                return "";
+            } finally {
+                if (fos != null) {
+                    try { fos.close(); } catch (Throwable ignored) {}
+                }
+            }
+        }
+    }
+
+    public static boolean clearRuntimeToken(Context ctx) {
+        if (ctx == null) return false;
+        synchronized (RUNTIME_TOKEN_LOCK) {
+            File f = new File(ctx.getApplicationContext().getFilesDir(), RUNTIME_TOKEN_FILENAME);
+            return !f.exists() || f.delete();
+        }
+    }
+
     private static boolean isInstallInProgress() {
         File busy = new File(OTA_BUSY_PATH);
         long now = System.currentTimeMillis();
@@ -83,6 +178,9 @@ public final class OtaInstaller {
             root.put("ota_api_version", 2);
             root.put("headunit_diag_version", DiagContract.VERSION_NAME);
             root.put("has_root", hasRoot);
+            String tokSource = getOtaTokenSource(ctx);
+            root.put("ota_enabled", !"disabled".equals(tokSource));
+            root.put("ota_token_source", tokSource);
             root.put("install_in_progress", isInstallInProgress());
             root.put("self_cert_sha256", getInstalledCertSha256(ctx, ctx.getPackageName()));
 
@@ -128,9 +226,9 @@ public final class OtaInstaller {
         if (!hasRoot) {
             return errorJson("503 Service Unavailable", "root_unavailable");
         }
-        String expectedToken = OtaSecrets.OTA_TOKEN;
+        String expectedToken = resolveOtaToken(ctx);
         if (expectedToken == null || expectedToken.length() < 16 || !constantTimeEquals(expectedToken, tokenHeader)) {
-            Log.w(TAG, "OTA install rejected: invalid X-OTA-Token");
+            Log.w(TAG, "OTA install rejected: invalid or unconfigured X-OTA-Token");
             return errorJson("403 Forbidden", "invalid_ota_token");
         }
 

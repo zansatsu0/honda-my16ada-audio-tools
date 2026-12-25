@@ -260,6 +260,32 @@ public final class CompanionService extends Service implements LogRelayEngine.Wi
 
     public CompanionConfig getConfig() { return config; }
     public CommsHealthManager getHealth() { return health; }
+
+    public void onPermissionsUpdated() {
+        if (health != null) {
+            health.onPermissionsUpdated();
+        }
+    }
+
+    public void onConfigUpdated() {
+        workerPool.execute(new Runnable() {
+            @Override
+            public void run() {
+                scanCarWifiFallback("config_updated");
+                if (cm != null) {
+                    try {
+                        Network active = cm.getActiveNetwork();
+                        if (active != null) {
+                            NetworkCapabilities nc = cm.getNetworkCapabilities(active);
+                            if (nc != null && nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                                evaluateWifi(active, cm.getLinkProperties(active), "config_updated");
+                            }
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            }
+        });
+    }
     public LogRelayEngine getLogRelay() { return logRelay; }
     public OtaRelayEngine getOtaRelay() { return otaRelay; }
 

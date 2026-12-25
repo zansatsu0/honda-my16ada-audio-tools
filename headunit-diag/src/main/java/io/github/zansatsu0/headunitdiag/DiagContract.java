@@ -9,7 +9,7 @@ public final class DiagContract {
     private DiagContract() {}
 
     public static final String LOG_TAG = "WAA-Diag";
-    public static final String VERSION_NAME = "2.3.1";
+    public static final String VERSION_NAME = "2.3.2";
 
     // Common quick-access directory & artifacts
     public static final String PUBLIC_DIAG_DIR = "/sdcard/waa-diag";

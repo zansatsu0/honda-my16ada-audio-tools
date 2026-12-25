@@ -1,10 +1,10 @@
 # HeadUnit Wireless Diagnostics (`:headunit-diag`)
 
-A lightweight, zero-dependency diagnostic, flight-recorder, profiler, and authenticated OTA daemon (`minSdk 17` / `targetSdk 33`, v2.3.1) built for **Honda MY16ADA** (Android 4.2.2) and compatible with modern Android devices.
+A lightweight, zero-dependency diagnostic, flight-recorder, profiler, and authenticated OTA daemon (`minSdk 17` / `targetSdk 33`, v2.3.2) built for **Honda MY16ADA** (Android 4.2.2) and compatible with modern Android devices.
 
 ---
 
-## Features (v2.3.1)
+## Features (v2.3.2)
 
 1. **One-Tap Root Wireless ADB Toggle (`:5555`):** Sets `service.adb.tcp.port 5555` and restarts `adbd` via `su`.
 2. **Pure-Java Wi-Fi HTTP Console & JSON API (`:8088`):** Inspect live audio, AudioFlinger, Bluetooth, `wlan0`, 5 GHz `ap0`, Wireless AA bridge, and Xposed hook state directly from any browser, workstation script, or phone companion app—no ADB connection required.
@@ -14,7 +14,7 @@ A lightweight, zero-dependency diagnostic, flight-recorder, profiler, and authen
 4. **Order-of-Operations Profiler (`OrderOfOperationsProfiler`):** Records and validates the exact startup/wake sequence across `wlan0`, 5 GHz `ap0`, `hostapd`/`dnsmasq`, Bluetooth WPP, `AndroidAuto` Xposed hook readiness, and `AvApService` RS-485 audio state.
 5. **Authenticated + Certificate-Verified HTTP OTA v2 Installer (`OtaInstaller`):**
    - Enforces five independent security checks before executing `pm install -r`:
-     1. Constant-time `X-OTA-Token` header match against build-time `MY16ADA_OTA_TOKEN` (disabled by default when unset or `< 16` chars).
+     1. Constant-time `X-OTA-Token` header match against build-time `MY16ADA_OTA_TOKEN`, or—when built without an embedded token (such as public GitHub Release APKs)—an on-device `0600` local token generated via the **Generate Local OTA Token** button in the app UI (shown once on the head unit screen; disabled by default until generated).
      2. Strict package allowlist (`io.github.zansatsu0.headunitdiag`, `io.github.zansatsu0.carplay`, `cn.autohack.coolui`).
      3. Streaming SHA-256 verification against the required `sha256` query parameter.
      4. `PackageManager` archive verification confirming the APK's package name **and RSA signing certificate SHA-256** match `headunit-diag`'s own installed signing certificate.
@@ -76,4 +76,4 @@ Polls `:8088` cleanly in Python 3 (instant `q` or `Ctrl-C` exit even when the ca
 ```
 Press `Ctrl-C` to stop. Logs are written to `./capture/live_aa_logcat.txt` and `./capture/live_aa_flinger.txt`.
 
-> **Security Note:** Only enable Wireless ADB (`:5555`) or the HTTP console (`:8088`) on a trusted private Wi-Fi network or the head unit's WPA2-PSK 5 GHz AP. Leave `MY16ADA_OTA_TOKEN` unset at build time if you do not need HTTP OTA updates.
+> **Security Note:** Only enable Wireless ADB (`:5555`) or the HTTP console (`:8088`) on a trusted private Wi-Fi network or the head unit's WPA2-PSK 5 GHz AP. HTTP OTA stays disabled by default until you either inject `MY16ADA_OTA_TOKEN` at build time or generate a local `0600` token on the head unit.

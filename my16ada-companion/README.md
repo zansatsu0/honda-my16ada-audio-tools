@@ -1,6 +1,6 @@
 # MY16ADA Car Companion (`:my16ada-companion`)
 
-A zero-dependency, non-root Android 9+ / 13 companion phone app (`io.github.zansatsu0.my16adacompanion`, v1.0.1) that monitors and heals head-unit <-> phone communications health, acts as an audio-safe automated 4 MiB diagnostic log relay, and provides redundant phone-carried OTA updates when the car is away from home driveway Wi-Fi.
+A zero-dependency, non-root Android 9+ / 13 companion phone app (`io.github.zansatsu0.my16adacompanion`, v1.0.2) that monitors and heals head-unit <-> phone communications health, acts as an audio-safe automated 4 MiB diagnostic log relay, and provides redundant phone-carried OTA updates when the car is away from home driveway Wi-Fi.
 
 ---
 
@@ -34,7 +34,7 @@ A zero-dependency, non-root Android 9+ / 13 companion phone app (`io.github.zans
 | `OtaRelayEngine.java` | Exempt redundant phone OTA cache, Home Assistant sync/cleanup, and verified head-unit push engine. |
 | `CompanionService.java` | Persistent foreground service owning network callbacks, NSD mDNS discovery (`_my16ada-log._tcp`), scheduled tasks, and loopback JSON IPC (`127.0.0.1:8767`). |
 | `CompanionReceiver.java` | Boot/update auto-start and headless ADB/intent command receiver. |
-| `MainActivity.java` | Clean dark-mode dashboard exposing toggles, grace-period SeekBar + `±5s` buttons, live health/log/OTA status cards, and manual trigger buttons. |
+| `MainActivity.java` | Clean dark-mode dashboard exposing runtime permission prompts, toggles, grace-period SeekBar + `±5s` buttons, live health/log/OTA status cards, manual trigger buttons, and in-app Relay/OTA/LAN Settings (`0600`). |
 
 ---
 
@@ -45,7 +45,7 @@ The app ships with **no hardcoded personal LAN IPs, MAC addresses, or tokens**.
 - **HandsFreeLink Bluetooth matching** automatically matches any bonded device whose name contains `HandsFree` unless `handsfree_mac` is specified.
 - **Workstation log receiver** is discovered automatically over home Wi-Fi via mDNS (`_my16ada-log._tcp`) when `tools/my16ada_log_receiver.py` is running.
 
-To configure Bearer authentication and optional static LAN endpoints, place `relay_secrets.json` in the app's private files directory (`files/relay_secrets.json`, `chmod 600`):
+To configure Bearer authentication and optional static LAN endpoints, open **Card 5: Relay, OTA & LAN Settings** inside the app (saved privately with `0600` permissions to `files/relay_secrets.json`), or provision `files/relay_secrets.json` directly:
 
 ```json
 {
@@ -80,6 +80,7 @@ When running, `CompanionService` binds strictly to `127.0.0.1:8767` (loopback on
 
 ## Required Phone Permissions
 
+The app automatically prompts for required runtime permissions on launch (and displays an amber banner until granted):
 - **Nearby Devices (`BLUETOOTH_CONNECT`)** & **Phone (`READ_PHONE_STATE`)**: Detect `HandsFreeLink` HFP/A2DP state and active calls so logs immediately yield to call audio.
 - **Notifications (`POST_NOTIFICATIONS`)**: Foreground service status badge on Android 13+.
 - **Unrestricted Battery (recommended)**: Prevents Android Doze from suspending the companion during short driveway/car transitions.

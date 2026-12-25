@@ -58,8 +58,8 @@ android {
         applicationId = "io.github.zansatsu0.headunitdiag"
         minSdk = 17
         targetSdk = 33
-        versionCode = 9
-        versionName = "2.3.1"
+        versionCode = 10
+        versionName = "2.3.2"
     }
 
     signingConfigs {

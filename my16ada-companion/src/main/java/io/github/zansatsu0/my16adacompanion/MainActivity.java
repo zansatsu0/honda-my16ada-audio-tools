@@ -1,19 +1,24 @@
 package io.github.zansatsu0.my16adacompanion;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.InputType;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.CompoundButton;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -24,21 +29,32 @@ import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
 /**
  * Clean dark-mode dashboard for MY16ADA Car Companion.
- *   1. Manual opt-out Switch for Automated Log Collection (ON by default).
- *   2. Comms-over-logs priority toggle (ON by default) + live log gate badge.
- *   3. Adjustable Car Connection Grace Period (0..120 s, default 30 s).
- *   4. Hands-Free & Android Auto Comms Health + Auto-Heal monitor & controls.
- *   5. Redundant Phone OTA card (explicitly EXEMPT from log opt-out & grace throttling).
+ *   1. Runtime permission prompt (Phone, Nearby Devices/BT, Notifications).
+ *   2. Manual opt-out Switch for Automated Log Collection (ON by default).
+ *   3. Comms-over-logs priority toggle (ON by default) + live log gate badge.
+ *   4. Adjustable Car Connection Grace Period (0..120 s, default 30 s).
+ *   5. Hands-Free & Android Auto Comms Health + Auto-Heal monitor & controls.
+ *   6. Redundant Phone OTA card (explicitly EXEMPT from log opt-out & grace throttling).
+ *   7. In-app Relay, OTA & LAN Endpoint settings persisted privately (0600) to relay_secrets.json.
  */
 public final class MainActivity extends Activity {
+
+    private static final int REQ_RUNTIME_PERMS = 4201;
 
     private CompanionConfig config;
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private boolean updatingUi = false;
+    private boolean autoPromptedPerms = false;
 
     private TextView headerBadge;
+    private LinearLayout permBanner;
+    private TextView permBannerText;
     private Switch autoLogSwitch;
     private Switch prioritizeCommsSwitch;
     private Switch healHfpSwitch;
@@ -48,6 +64,15 @@ public final class MainActivity extends Activity {
     private TextView healthText;
     private TextView logText;
     private TextView otaText;
+
+    // Settings card views
+    private TextView settingsStatusText;
+    private EditText editRelayToken;
+    private EditText editOtaToken;
+    private EditText editLaptopHostPort;
+    private EditText editHaosHostPort;
+    private EditText editHuLanHost;
+    private EditText editHandsFreeMac;
 
     private final Runnable refreshTicker = new Runnable() {
         @Override
@@ -87,6 +112,19 @@ public final class MainActivity extends Activity {
         headerBadge.setTypeface(Typeface.MONOSPACE);
         headerBadge.setPadding(0, dp(4), 0, dp(10));
         root.addView(headerBadge);
+
+        // Runtime Permission Banner (hidden once all required permissions are granted)
+        permBanner = makeBanner("#2D1E0A", "#D29922");
+        permBannerText = new TextView(this);
+        permBannerText.setTextColor(Color.parseColor("#F0C674"));
+        permBannerText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        permBanner.addView(permBannerText);
+        Button btnGrantPerms = makeBtn("Grant Required Permissions", "#9A6700");
+        btnGrantPerms.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { requestMissingPermissions(); }
+        });
+        permBanner.addView(btnGrantPerms, topLp(dp(8)));
+        root.addView(permBanner, topLp(dp(4)));
 
         // Card 1: Log Collection Opt-Out & Car Connection Grace Period
         LinearLayout c1 = makeCard("1. Log Collection & Car Grace Period");
@@ -154,7 +192,7 @@ public final class MainActivity extends Activity {
         root.addView(c1, topLp(dp(6)));
 
         // Card 2: Hands-Free & Android Auto Comms Health + Auto-Heal
-        LinearLayout c2 = makeCard("2. Hands-Free & Android Auto Health (v1.0.1)");
+        LinearLayout c2 = makeCard("2. Hands-Free & Android Auto Health (v1.0.2)");
         healHfpSwitch = makeSwitch("HFP Profile Reconnect (Call Audio Owned by Head Unit/Telecom)",
                 config.isAutoHealHandsFreeEnabled(), new CompoundButton.OnCheckedChangeListener() {
                     @Override public void onCheckedChanged(CompoundButton b, boolean checked) {
@@ -252,7 +290,68 @@ public final class MainActivity extends Activity {
         c4.addView(otaBtns, topLp(dp(8)));
         root.addView(c4, topLp(dp(10)));
 
+        // Card 5: In-App Relay, OTA & LAN Settings (privately persisted as 0600 relay_secrets.json)
+        LinearLayout c5 = makeCard("5. Relay, OTA & LAN Settings (Private 0600)");
+        settingsStatusText = makeMonoBody();
+        c5.addView(settingsStatusText);
+
+        c5.addView(makeFieldLabel("Relay Bearer Token (for workstation/HAOS log upload):"));
+        editRelayToken = makeInput("Paste shared relay bearer token", true);
+        c5.addView(editRelayToken, topLp(dp(3)));
+
+        c5.addView(makeFieldLabel("Head-Unit OTA Token (optional — matches HeadUnit Diag):"));
+        editOtaToken = makeInput("Paste MY16ADA OTA token", true);
+        c5.addView(editOtaToken, topLp(dp(3)));
+
+        c5.addView(makeFieldLabel("Workstation Log Receiver Host[:Port] (blank = auto mDNS):"));
+        editLaptopHostPort = makeInput("e.g. 192.0.2.20:8766 (blank for mDNS)", false);
+        c5.addView(editLaptopHostPort, topLp(dp(3)));
+
+        c5.addView(makeFieldLabel("Home Assistant Fallback Host[:Port] (optional):"));
+        editHaosHostPort = makeInput("e.g. 192.0.2.30:8765 (optional)", false);
+        c5.addView(editHaosHostPort, topLp(dp(3)));
+
+        c5.addView(makeFieldLabel("Head-Unit Driveway LAN IP (optional; 5G AP is 192.168.49.1):"));
+        editHuLanHost = makeInput("e.g. 192.0.2.10 (optional)", false);
+        c5.addView(editHuLanHost, topLp(dp(3)));
+
+        c5.addView(makeFieldLabel("HandsFreeLink BT MAC (blank = auto-match by name):"));
+        editHandsFreeMac = makeInput("XX:XX:XX:XX:XX:XX (blank for auto)", false);
+        c5.addView(editHandsFreeMac, topLp(dp(3)));
+
+        LinearLayout cfgBtns = makeRow();
+        Button bSaveCfg = makeBtn("Save Settings", "#238636");
+        bSaveCfg.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { saveEndpointSettings(); }
+        });
+        Button bClearTok = makeBtn("Clear Tokens", "#DA3633");
+        bClearTok.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (config.clearTokens()) {
+                    editRelayToken.setText("");
+                    editOtaToken.setText("");
+                    populateSettingsFields();
+                    CompanionService svc = CompanionService.getInstance();
+                    if (svc != null) svc.onConfigUpdated();
+                    toast("Saved tokens cleared");
+                    refreshDashboard();
+                } else {
+                    toast("Failed clearing tokens");
+                }
+            }
+        });
+        cfgBtns.addView(bSaveCfg, weightLp(1.3f, 0, dp(4)));
+        cfgBtns.addView(bClearTok, weightLp(1f, dp(4), 0));
+        c5.addView(cfgBtns, topLp(dp(10)));
+        root.addView(c5, topLp(dp(10)));
+
         setContentView(scroll);
+        populateSettingsFields();
+        updatePermissionBanner();
+        if (!autoPromptedPerms && !getMissingPermissions().isEmpty()) {
+            autoPromptedPerms = true;
+            requestMissingPermissions();
+        }
         refreshDashboard();
     }
 
@@ -260,6 +359,7 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         CompanionService.ensureRunning(this);
+        updatePermissionBanner();
         uiHandler.post(refreshTicker);
     }
 
@@ -267,6 +367,173 @@ public final class MainActivity extends Activity {
     protected void onPause() {
         uiHandler.removeCallbacks(refreshTicker);
         super.onPause();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_RUNTIME_PERMS) {
+            updatePermissionBanner();
+            CompanionService svc = CompanionService.getInstance();
+            if (svc != null) {
+                svc.onPermissionsUpdated();
+            }
+            refreshDashboard();
+        }
+    }
+
+    private List<String> getMissingPermissions() {
+        List<String> missing = new ArrayList<String>();
+        if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) {
+            missing.add(Manifest.permission.READ_PHONE_STATE);
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+            missing.add(Manifest.permission.BLUETOOTH_CONNECT);
+        }
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            missing.add(Manifest.permission.POST_NOTIFICATIONS);
+        }
+        return missing;
+    }
+
+    private void requestMissingPermissions() {
+        List<String> missing = getMissingPermissions();
+        if (missing.isEmpty()) {
+            toast("All required permissions are granted");
+            updatePermissionBanner();
+            return;
+        }
+        requestPermissions(missing.toArray(new String[0]), REQ_RUNTIME_PERMS);
+    }
+
+    private void updatePermissionBanner() {
+        List<String> missing = getMissingPermissions();
+        if (missing.isEmpty()) {
+            permBanner.setVisibility(View.GONE);
+            return;
+        }
+        StringBuilder sb = new StringBuilder("Missing runtime permissions needed for Hands-Free monitoring & alerts: ");
+        for (int i = 0; i < missing.size(); i++) {
+            if (i > 0) sb.append(", ");
+            String p = missing.get(i);
+            int dot = p.lastIndexOf('.');
+            sb.append(dot >= 0 ? p.substring(dot + 1) : p);
+        }
+        permBannerText.setText(sb.toString());
+        permBanner.setVisibility(View.VISIBLE);
+    }
+
+    private void populateSettingsFields() {
+        CompanionConfig.Secrets s = config.loadSecrets();
+        editRelayToken.setText("");
+        editRelayToken.setHint(s.relayToken.length() >= 16
+                ? "(configured — leave blank to keep)"
+                : "Paste shared relay bearer token (>= 16 chars)");
+        editOtaToken.setText("");
+        editOtaToken.setHint(s.otaToken.length() >= 16
+                ? "(configured — leave blank to keep)"
+                : "Paste MY16ADA OTA token (optional, >= 16 chars)");
+        editLaptopHostPort.setText(s.laptopHost.isEmpty() ? "" : (s.laptopHost + ":" + s.laptopPort));
+        editHaosHostPort.setText(s.haosHost.isEmpty() ? "" : (s.haosHost + ":" + s.haosPort));
+        editHuLanHost.setText(s.headunitLanHost);
+        editHandsFreeMac.setText(s.handsFreeMac);
+        updateSettingsStatusLine(s);
+    }
+
+    private void updateSettingsStatusLine(CompanionConfig.Secrets s) {
+        String txt = "Relay Token: " + (s.relayToken.length() >= 16 ? "CONFIGURED" : "NOT SET")
+                + " · OTA Token: " + (s.otaToken.length() >= 16 ? "CONFIGURED" : "NOT SET") + "\n"
+                + "Leave token fields blank to keep existing saved values.";
+        settingsStatusText.setText(txt);
+    }
+
+    private void saveEndpointSettings() {
+        String relayRaw = editRelayToken.getText().toString().trim();
+        String otaRaw = editOtaToken.getText().toString().trim();
+        String lapRaw = editLaptopHostPort.getText().toString().trim();
+        String haRaw = editHaosHostPort.getText().toString().trim();
+        String huLanRaw = editHuLanHost.getText().toString().trim();
+        String macRaw = editHandsFreeMac.getText().toString().trim().toUpperCase(Locale.US);
+
+        if (!relayRaw.isEmpty() && relayRaw.length() < 16) {
+            toast("Relay token must be at least 16 characters (or blank to keep)");
+            return;
+        }
+        if (!otaRaw.isEmpty() && otaRaw.length() < 16) {
+            toast("OTA token must be at least 16 characters (or blank to keep)");
+            return;
+        }
+        if (!macRaw.isEmpty() && !macRaw.matches("([0-9A-F]{2}:){5}[0-9A-F]{2}")) {
+            toast("BT MAC must be XX:XX:XX:XX:XX:XX (or blank for auto-match)");
+            return;
+        }
+
+        HostPort lap = parseHostPort(lapRaw, CompanionConfig.DEFAULT_LAPTOP_PORT);
+        if (lap == null) {
+            toast("Invalid Laptop host[:port]");
+            return;
+        }
+        HostPort ha = parseHostPort(haRaw, CompanionConfig.DEFAULT_HAOS_PORT);
+        if (ha == null) {
+            toast("Invalid Home Assistant host[:port]");
+            return;
+        }
+        if (!huLanRaw.isEmpty() && (huLanRaw.contains("/") || huLanRaw.contains(" ") || huLanRaw.contains(":"))) {
+            toast("Enter Head-Unit LAN IP/hostname only (port 8088 is automatic)");
+            return;
+        }
+
+        boolean ok = config.saveSecrets(
+                relayRaw.isEmpty() ? null : relayRaw,
+                otaRaw.isEmpty() ? null : otaRaw,
+                lap.host, lap.port,
+                ha.host, ha.port,
+                huLanRaw,
+                macRaw);
+        if (ok) {
+            populateSettingsFields();
+            CompanionService svc = CompanionService.getInstance();
+            if (svc != null) svc.onConfigUpdated();
+            toast("Settings saved privately (0600)");
+            refreshDashboard();
+        } else {
+            toast("Failed saving settings");
+        }
+    }
+
+    private static final class HostPort {
+        final String host;
+        final int port;
+        HostPort(String host, int port) {
+            this.host = host;
+            this.port = port;
+        }
+    }
+
+    private static HostPort parseHostPort(String raw, int defaultPort) {
+        if (raw == null || raw.isEmpty()) {
+            return new HostPort("", defaultPort);
+        }
+        String s = raw.trim();
+        if (s.startsWith("http://")) s = s.substring(7);
+        if (s.startsWith("https://")) s = s.substring(8);
+        if (s.contains("/") || s.contains(" ")) return null;
+        int colon = s.lastIndexOf(':');
+        if (colon > 0) {
+            String h = s.substring(0, colon).trim();
+            String pStr = s.substring(colon + 1).trim();
+            if (h.isEmpty()) return null;
+            try {
+                int p = Integer.parseInt(pStr);
+                if (p < 1 || p > 65535) return null;
+                return new HostPort(h, p);
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        return new HostPort(s, defaultPort);
     }
 
     private void adjustGrace(int delta) {
@@ -297,6 +564,7 @@ public final class MainActivity extends Activity {
             int gSec = config.getCarGracePeriodSec();
             graceValueLabel.setText("Car 5 GHz AP Connection Grace Period: " + gSec + "s (default 30s)");
             graceSeekBar.setProgress(gSec / 5);
+            updateSettingsStatusLine(config.loadSecrets());
 
             CompanionService svc = CompanionService.getInstance();
             if (svc == null) {
@@ -372,17 +640,21 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private LinearLayout makeCard(String heading) {
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
+    private LinearLayout makeBanner(String bgHex, String strokeHex) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.parseColor("#161B22"));
+        bg.setColor(Color.parseColor(bgHex));
         bg.setCornerRadius(dp(10));
-        bg.setStroke(dp(1), Color.parseColor("#30363D"));
-        card.setBackground(bg);
+        bg.setStroke(dp(1), Color.parseColor(strokeHex));
+        box.setBackground(bg);
         int p = dp(12);
-        card.setPadding(p, p, p, p);
+        box.setPadding(p, p, p, p);
+        return box;
+    }
 
+    private LinearLayout makeCard(String heading) {
+        LinearLayout card = makeBanner("#161B22", "#30363D");
         TextView tv = new TextView(this);
         tv.setText(heading);
         tv.setTextColor(Color.parseColor("#58A6FF"));
@@ -391,6 +663,35 @@ public final class MainActivity extends Activity {
         tv.setPadding(0, 0, 0, dp(6));
         card.addView(tv);
         return card;
+    }
+
+    private TextView makeFieldLabel(String text) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextColor(Color.parseColor("#8B949E"));
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tv.setPadding(0, dp(8), 0, 0);
+        return tv;
+    }
+
+    private EditText makeInput(String hint, boolean secret) {
+        EditText et = new EditText(this);
+        et.setHint(hint);
+        et.setHintTextColor(Color.parseColor("#6E7681"));
+        et.setTextColor(Color.parseColor("#E6EDF3"));
+        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        et.setTypeface(Typeface.MONOSPACE);
+        et.setSingleLine(true);
+        et.setInputType(secret
+                ? (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD)
+                : (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.parseColor("#0D1117"));
+        bg.setCornerRadius(dp(6));
+        bg.setStroke(dp(1), Color.parseColor("#30363D"));
+        et.setBackground(bg);
+        et.setPadding(dp(10), dp(8), dp(10), dp(8));
+        return et;
     }
 
     private Switch makeSwitch(String label, boolean checked, CompoundButton.OnCheckedChangeListener listener) {

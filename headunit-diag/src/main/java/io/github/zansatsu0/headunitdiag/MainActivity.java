@@ -1,8 +1,10 @@
 package io.github.zansatsu0.headunitdiag;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.graphics.Color;
@@ -38,6 +40,8 @@ public class MainActivity extends Activity {
     private TextView statusView;
     private TextView outputView;
     private Button btnAdbToggle;
+    private Button btnOtaGen;
+    private Button btnOtaClear;
 
     private volatile boolean hasRoot = false;
     private volatile boolean adbEnabled = false;
@@ -215,6 +219,31 @@ public class MainActivity extends Activity {
         row2.addView(btnFull, weightParams(1.2f, dp(4), 0));
         root.addView(row2, row2Lp);
 
+        // Button Row 3: Local HTTP OTA v2 Token Management (app-private 0600 files/ota.token)
+        LinearLayout row3 = makeRow();
+        LinearLayout.LayoutParams row3Lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        row3Lp.bottomMargin = dp(8);
+
+        btnOtaGen = makeButton("Generate Local OTA Token", "#1F6FEB");
+        btnOtaGen.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                generateLocalOtaToken();
+            }
+        });
+        row3.addView(btnOtaGen, weightParams(1.4f, 0, dp(4)));
+
+        btnOtaClear = makeButton("Disable Local OTA", "#DA3633");
+        btnOtaClear.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                disableLocalOtaToken();
+            }
+        });
+        row3.addView(btnOtaClear, weightParams(1f, dp(4), 0));
+        root.addView(row3, row3Lp);
+
         // Output console
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(Color.parseColor("#0D1117"));
@@ -253,6 +282,7 @@ public class MainActivity extends Activity {
                 final String adbPort = DiagCollector.getAdbTcpPort();
                 adbEnabled = "5555".equals(adbPort);
                 final boolean webUp = web != null && web.isRunning();
+                final String otaSource = OtaInstaller.getOtaTokenSource(MainActivity.this);
 
                 String latestJson = st.readTextArtifact(DiagContract.FILE_LATEST_STATUS, 256 * 1024);
                 String orderJson = st.readTextArtifact(DiagContract.FILE_ORDER_REPORT, 256 * 1024);
@@ -292,7 +322,8 @@ public class MainActivity extends Activity {
                                 + (!ap0Ip.isEmpty() && !ap0Ip.equals(primaryIp)
                                         ? (" | http://" + ap0Ip + ":" + DiagHttpServer.PORT) : ""))
                         : "STARTING...")
-                        .append(" | ADB=").append(adbEnabled ? (primaryIp + ":5555") : "OFF").append("\n");
+                        .append(" | ADB=").append(adbEnabled ? (primaryIp + ":5555") : "OFF")
+                        .append(" | OTA=").append("disabled".equals(otaSource) ? "OFF" : ("ON(" + otaSource + ")")).append("\n");
                 sb.append("IPv4: ").append(ips.isEmpty() ? "(none)" : ips.toString()).append("\n");
                 sb.append(summaryLine);
 
@@ -314,6 +345,16 @@ public class MainActivity extends Activity {
                     public void run() {
                         statusView.setText(sb.toString());
                         btnAdbToggle.setText(adbEnabled ? "Disable ADB :5555" : "Enable ADB :5555");
+                        if ("build".equals(otaSource)) {
+                            btnOtaGen.setText("OTA Token (Build-Fixed)");
+                            btnOtaClear.setEnabled(false);
+                        } else if ("local_file".equals(otaSource)) {
+                            btnOtaGen.setText("Rotate Local OTA Token");
+                            btnOtaClear.setEnabled(true);
+                        } else {
+                            btnOtaGen.setText("Generate Local OTA Token");
+                            btnOtaClear.setEnabled(false);
+                        }
                         if (paneContent != null && !paneContent.isEmpty()) {
                             outputView.setText(paneContent);
                         }
@@ -410,6 +451,58 @@ public class MainActivity extends Activity {
                 }
                 String savedPath = DiagCollector.saveReport(MainActivity.this, report, hasRoot);
                 setOutput("Saved report to: " + savedPath + "\n\n" + report);
+            }
+        });
+    }
+
+    private void generateLocalOtaToken() {
+        if ("build".equals(OtaInstaller.getOtaTokenSource(this))) {
+            Toast.makeText(this, "Build-time MY16ADA_OTA_TOKEN is active and takes precedence", Toast.LENGTH_LONG).show();
+            return;
+        }
+        executor.execute(new Runnable() {
+            @Override
+            public void run() {
+                final String tok = OtaInstaller.generateAndSaveRuntimeToken(MainActivity.this);
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (tok.isEmpty()) {
+                            Toast.makeText(MainActivity.this, "Failed generating local OTA token", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        new AlertDialog.Builder(MainActivity.this)
+                                .setTitle("Local HTTP OTA Token (Shown Once)")
+                                .setMessage("Enter this token in MY16ADA Companion or Home Assistant (.ota_token):\n\n"
+                                        + tok
+                                        + "\n\nSaved privately (0600) on this head unit and never served over HTTP. "
+                                        + "Uploaded APKs must also match this app's signing certificate.")
+                                .setPositiveButton("OK", new DialogInterface.OnClickListener() {
+                                    @Override public void onClick(DialogInterface d, int w) { d.dismiss(); }
+                                })
+                                .show();
+                        refreshStatus(false);
+                    }
+                });
+            }
+        });
+    }
+
+    private void disableLocalOtaToken() {
+        executor.execute(new Runnable() {
+            @Override
+            public void run() {
+                final boolean ok = OtaInstaller.clearRuntimeToken(MainActivity.this);
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        Toast.makeText(MainActivity.this,
+                                ok ? "Local HTTP OTA disabled" : "Failed clearing local OTA token",
+                                Toast.LENGTH_SHORT).show();
+                        refreshStatus(false);
+                    }
+                });
+                refreshStatus(false);
             }
         });
     }

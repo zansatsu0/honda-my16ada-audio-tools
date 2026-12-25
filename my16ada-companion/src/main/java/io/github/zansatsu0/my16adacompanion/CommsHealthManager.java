@@ -183,6 +183,21 @@ public final class CommsHealthManager {
                 + "s, hfpPerm=" + btConnectPermGranted + ", phonePerm=" + readPhonePermGranted + ")");
     }
 
+    public void onPermissionsUpdated() {
+        refreshPermissions();
+        if (hfpProxy == null || a2dpProxy == null) {
+            registerBluetoothProxies();
+        } else {
+            refreshBluetoothProfileStates();
+        }
+        if (telephonyCallbackObj == null && legacyPhoneListener == null) {
+            registerTelephonyMonitor();
+        }
+        refreshCurrentCommDevice();
+        Log.i(TAG, "Permissions refreshed (hfpPerm=" + btConnectPermGranted
+                + ", phonePerm=" + readPhonePermGranted + ")");
+    }
+
     public void stop() {
         stopCarHealthProbeLoop();
         unregisterAudioCommListener();

@@ -16,14 +16,14 @@ Clean-room Android applications, freestanding ARMv7a Linux helpers, and host/Hom
 flowchart LR
     subgraph HU["Honda MY16ADA Head Unit (Android 4.2.2, Tegra 3)"]
         DSP["Honda Control Studio\n(:honda-dsp-studio v3.2.13)\nXposed Hooks + Fused A/C/DSP/CAR\n5 GHz ap0 Bridge + waa_ap0_ctl"]
-        DIAG["HeadUnit Wireless Diag\n(:headunit-diag v2.3.1)\nHTTP :8088 + Flight Recorder\nOrder Profiler + Signed OTA v2"]
+        DIAG["HeadUnit Wireless Diag\n(:headunit-diag v2.3.2)\nHTTP :8088 + Flight Recorder\nOrder Profiler + Signed OTA v2"]
         CP["Wireless CarPlay Lab\n(:carplay-wireless-receiver v0.2.0)\nPhase 1 Gate + mfi_i2c_helper"]
         DSP <-->|"Shared 5 GHz ap0\nSignature IPC"| CP
         DSP <-->|"Live State & Hook\nBroadcast IPC"| DIAG
     end
 
     subgraph PHONE["Android Phone (Non-Root)"]
-        COMP["MY16ADA Companion\n(:my16ada-companion v1.0.1)\nComms Health + 30s Grace\nOpt-Out 4 MB Log Relay\nExempt Redundant OTA"]
+        COMP["MY16ADA Companion\n(:my16ada-companion v1.0.2)\nComms Health + 30s Grace\nOpt-Out 4 MB Log Relay\nExempt Redundant OTA"]
         BTR["Car BT Stereo Router\n(:car-bt-stereo-router v1.0.1)\nOptional Shizuku A2DP Router"]
     end
 
@@ -48,8 +48,8 @@ flowchart LR
 | Module | Package / App ID | Version | Target Device | Min / Target SDK | What It Does |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **[`honda-dsp-studio/`](honda-dsp-studio/README.md)** | `io.github.zansatsu0.hondadsp` (`applicationId`: `cn.autohack.coolui`) | `3.2.13` (`vc=20`) | MY16ADA Head Unit (Root + Honda Hack Xposed v54) | API 17 / 22 | **Honda Control Studio:** Native 5 GHz `ap0` Wireless Android Auto bridge (zero phone helper app / zero Shizuku), AA Stereo Guidance (`IO2` / `0–40` vol / V4A), Incoming-Call Hands-Free audio routing safety fixes, adjustable Default Startup Volume (`15`), ViPER4Android LP0 wake refresh, and fused floating **A/C + DSP + CAR** overlays (RS-485 Gateway Amp, V4A 10-band FIR EQ/FX, B-CAN Climate, Vehicle Customization, LaneWatch & Display). |
-| **[`headunit-diag/`](headunit-diag/README.md)** | `io.github.zansatsu0.headunitdiag` | `2.3.1` (`vc=9`) | MY16ADA Head Unit (optional root) | API 17 / 33 | **HeadUnit Wireless Diagnostics:** Pure-Java Wi-Fi HTTP console (`:8088`) with structured JSON telemetry (`/latest.json`, `/api/*`), continuous Wireless AA flight recorder (`timeline.jsonl` + filtered session logcat), startup/wake **Order-of-Operations Profiler**, one-tap Wireless ADB (`:5555`), and authenticated + signing-certificate-verified **OTA v2** installer (`/api/ota/install`). |
-| **[`my16ada-companion/`](my16ada-companion/README.md)** | `io.github.zansatsu0.my16adacompanion` | `1.0.1` (`vc=2`) | Android Phone (Non-Root) | API 28 / 33 | **MY16ADA Car Companion:** Monitors and auto-heals head-unit <-> phone Hands-Free BT SCO & Android Auto comms, enforces an adjustable **30 s car 5 GHz AP grace period** (`0–120 s`), prioritizes audio/comms health over background logs, performs **opt-out-by-default** paced 4 MiB FIFO log relay to your workstation/HAOS (with manual toggle), and carries **exempt redundant phone-to-car OTA** updates that self-clean once verified back on home Wi-Fi. |
+| **[`headunit-diag/`](headunit-diag/README.md)** | `io.github.zansatsu0.headunitdiag` | `2.3.2` (`vc=10`) | MY16ADA Head Unit (optional root) | API 17 / 33 | **HeadUnit Wireless Diagnostics:** Pure-Java Wi-Fi HTTP console (`:8088`) with structured JSON telemetry (`/latest.json`, `/api/*`), continuous Wireless AA flight recorder (`timeline.jsonl` + filtered session logcat), startup/wake **Order-of-Operations Profiler**, one-tap Wireless ADB (`:5555`), and authenticated + signing-certificate-verified **OTA v2** installer (`/api/ota/install`, with on-device local OTA token generator or build-time token injection). |
+| **[`my16ada-companion/`](my16ada-companion/README.md)** | `io.github.zansatsu0.my16adacompanion` | `1.0.2` (`vc=3`) | Android Phone (Non-Root) | API 28 / 33 | **MY16ADA Car Companion:** Monitors and auto-heals head-unit <-> phone Hands-Free BT SCO & Android Auto comms, prompts for runtime permissions on launch, enforces an adjustable **30 s car 5 GHz AP grace period** (`0–120 s`), prioritizes audio/comms health over background logs, performs **opt-out-by-default** paced 4 MiB FIFO log relay with in-app Relay/OTA/LAN settings, and carries **exempt redundant phone-to-car OTA** updates that self-clean once verified back on home Wi-Fi. |
 | **[`car-bt-stereo-router/`](car-bt-stereo-router/README.md)** | `io.github.zansatsu0.carbtrouter` | `1.0.1` (`vc=2`) | Android Phone (Non-Root + Shizuku) | API 31 / 33 | **Car BT Stereo Router:** Keeps plain-Bluetooth voice/assistant audio on stereo A2DP (`0–40` vol, all speakers) by temporarily forbidding HFP outside phone calls while restoring HFP automatically during cellular calls (`RINGING`/`OFFHOOK`). |
 | **[`carplay-wireless-receiver/`](carplay-wireless-receiver/README.md)** | `io.github.zansatsu0.carplay` | `0.2.0` (`vc=2`) | MY16ADA Head Unit (Root, Experimental) | API 17 / 22 | **Wireless CarPlay Lab (Phase 1 Hardware Gates):** Read-only/diagnostic verifier for MY16ADA's soldered MFi 2.0C I2C coprocessor (`/dev/i2c-2 @ 0x10` via clean-room `mfi_i2c_helper.c`), shared 5 GHz `ap0` Apple OUI `00:A0:40` vendor IE integration, Bluetooth iAP2 RFCOMM listener, and Tegra H.264 MediaCodec/audio pipeline probe. |
 

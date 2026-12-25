@@ -9,6 +9,7 @@ import org.json.JSONObject;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 
@@ -194,7 +195,15 @@ public final class CompanionConfig {
         return j;
     }
 
+    private static final Object SECRETS_LOCK = new Object();
+
     public Secrets loadSecrets() {
+        synchronized (SECRETS_LOCK) {
+            return loadSecretsLocked();
+        }
+    }
+
+    private Secrets loadSecretsLocked() {
         File f = new File(appCtx.getFilesDir(), SECRETS_FILE);
         if (!f.isFile()) {
             return new Secrets(
@@ -235,6 +244,82 @@ public final class CompanionConfig {
                     DEFAULT_HEADUNIT_AP_HOST, DEFAULT_HEADUNIT_LAN_HOST, DEFAULT_HEADUNIT_PORT,
                     DEFAULT_HANDSFREE_MAC, DEFAULT_MAX_LOG_STORE_BYTES, DEFAULT_PERIODIC_LOG_SEC);
         }
+    }
+
+    /**
+     * Atomically persists endpoint and token settings to owner-only files/relay_secrets.json (0600).
+     * Pass null for relayToken or otaToken to preserve the existing saved token unchanged.
+     */
+    public boolean saveSecrets(
+            String relayTokenOrNull,
+            String otaTokenOrNull,
+            String laptopHost,
+            int laptopPort,
+            String haosHost,
+            int haosPort,
+            String headunitLanHost,
+            String handsFreeMac) {
+        synchronized (SECRETS_LOCK) {
+            try {
+                Secrets cur = loadSecretsLocked();
+                String finalRelayTok = (relayTokenOrNull != null) ? relayTokenOrNull.trim() : cur.relayToken;
+                String finalOtaTok = (otaTokenOrNull != null) ? otaTokenOrNull.trim() : cur.otaToken;
+                String cleanMac = (handsFreeMac != null) ? handsFreeMac.trim().toUpperCase(java.util.Locale.US) : "";
+
+                JSONObject obj = new JSONObject();
+                obj.put("token", finalRelayTok);
+                obj.put("ota_token", finalOtaTok);
+                obj.put("laptop_host", laptopHost != null ? laptopHost.trim() : "");
+                obj.put("laptop_port", clampPort(laptopPort, DEFAULT_LAPTOP_PORT));
+                obj.put("haos_host", haosHost != null ? haosHost.trim() : "");
+                obj.put("haos_port", clampPort(haosPort, DEFAULT_HAOS_PORT));
+                obj.put("headunit_ap_host", cur.headunitApHost);
+                obj.put("headunit_lan_host", headunitLanHost != null ? headunitLanHost.trim() : "");
+                obj.put("headunit_port", cur.headunitPort);
+                obj.put("handsfree_mac", cleanMac);
+                obj.put("max_store_bytes", cur.maxLogStoreBytes);
+                obj.put("periodic_pull_sec", cur.periodicLogSec);
+
+                File dir = appCtx.getFilesDir();
+                if (!dir.exists()) dir.mkdirs();
+                File tmp = new File(dir, SECRETS_FILE + ".tmp");
+                File dst = new File(dir, SECRETS_FILE);
+                byte[] bytes = (obj.toString(2) + "\n").getBytes(StandardCharsets.UTF_8);
+                FileOutputStream fos = new FileOutputStream(tmp, false);
+                try {
+                    fos.write(bytes);
+                    fos.flush();
+                    fos.getFD().sync();
+                } finally {
+                    fos.close();
+                }
+                tmp.setReadable(false, false);
+                tmp.setReadable(true, true);
+                tmp.setWritable(false, false);
+                tmp.setWritable(true, true);
+                if (!tmp.renameTo(dst)) {
+                    if (dst.exists()) dst.delete();
+                    if (!tmp.renameTo(dst)) {
+                        tmp.delete();
+                        return false;
+                    }
+                }
+                dst.setReadable(false, false);
+                dst.setReadable(true, true);
+                dst.setWritable(false, false);
+                dst.setWritable(true, true);
+                return true;
+            } catch (Throwable t) {
+                Log.e(TAG, "Failed saving relay_secrets.json", t);
+                return false;
+            }
+        }
+    }
+
+    public boolean clearTokens() {
+        Secrets cur = loadSecrets();
+        return saveSecrets("", "", cur.laptopHost, cur.laptopPort,
+                cur.haosHost, cur.haosPort, cur.headunitLanHost, cur.handsFreeMac);
     }
 
     private static String formatEndpoint(String host, int port) {
