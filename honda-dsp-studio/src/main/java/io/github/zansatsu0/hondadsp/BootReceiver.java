@@ -12,5 +12,11 @@ public class BootReceiver extends BroadcastReceiver {
         if (sp.getBoolean("auto_overlay", true)) {
             context.startService(new Intent(context, DspOverlayService.class));
         }
+        SharedPreferences waa = context.getSharedPreferences(DspContract.PREF_WAA, Context.MODE_PRIVATE);
+        if (waa.getBoolean(DspContract.PREF_WAA_HU_AP_MODE, true)) {
+            Intent wi = new Intent(context, WirelessAaService.class);
+            wi.setAction(WirelessAaService.ACTION_SYNC_CONFIG);
+            context.startService(wi);
+        }
     }
 }

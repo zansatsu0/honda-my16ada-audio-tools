@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   build:
-    name: Build APKs & Lint Scripts
+    name: Build APKs & Lint Tools
     runs-on: ubuntu-latest
 
     steps:
@@ -26,10 +26,27 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Validate shell scripts
+      - name: Verify clang for freestanding ARMv7 helpers
         run: |
-          bash -n headunit-diag/scripts/live_aa_capture.sh
-          shellcheck -s bash headunit-diag/scripts/live_aa_capture.sh
+          if ! command -v clang >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y clang
+          fi
+          clang --version
+
+      - name: Validate shell scripts & Python tools
+        run: |
+          for s in \
+            headunit-diag/scripts/live_aa_capture.sh \
+            headunit-diag/scripts/watch_headunit_http.sh \
+            tools/my16ada_drain_haos.sh \
+            tools/publish_my16ada_ota.sh; do
+            bash -n "${s}"
+            shellcheck -s bash "${s}"
+          done
+          python3 -m py_compile \
+            tools/build_armv7_static.py \
+            tools/my16ada_log_receiver.py \
+            homeassistant/my16ada_ota/my16ada_ota_sync.py
 
       - name: Accept Android SDK licenses
         run: |
@@ -62,11 +79,13 @@ jobs:
         run: |
           mkdir -p dist/debug dist/release
 
-          cp honda-dsp-studio/build/outputs/apk/debug/honda-dsp-studio-debug.apk dist/debug/
-          cp car-bt-stereo-router/build/outputs/apk/debug/car-bt-stereo-router-debug.apk dist/debug/
-          cp headunit-diag/build/outputs/apk/debug/headunit-diag-debug.apk dist/debug/
-
-          for mod in honda-dsp-studio car-bt-stereo-router headunit-diag; do
+          for mod in \
+            honda-dsp-studio \
+            car-bt-stereo-router \
+            headunit-diag \
+            my16ada-companion \
+            carplay-wireless-receiver; do
+            cp "${mod}/build/outputs/apk/debug/${mod}-debug.apk" "dist/debug/"
             if [[ -f "${mod}/build/outputs/apk/release/${mod}-release.apk" ]]; then
               cp "${mod}/build/outputs/apk/release/${mod}-release.apk" "dist/release/${mod}-release.apk"
             else

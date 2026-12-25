@@ -1,5 +1,45 @@
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.TaskAction
+import org.gradle.process.ExecOperations
+import javax.inject.Inject
+
 plugins {
     id("com.android.application")
+}
+
+abstract class BuildArmv7HelperTask : DefaultTask() {
+    @get:InputFile
+    abstract val helperScript: RegularFileProperty
+
+    @get:InputFile
+    abstract val sourceFile: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @get:Inject
+    abstract val execOps: ExecOperations
+
+    @TaskAction
+    fun buildHelper() {
+        val outDir = outputDir.get().asFile
+        outDir.mkdirs()
+        val outElf = outDir.resolve("waa_ap0_ctl")
+        val objFile = temporaryDir.resolve("waa_ap0_ctl.o")
+        execOps.exec {
+            commandLine(
+                "python3",
+                helperScript.get().asFile.absolutePath,
+                sourceFile.get().asFile.absolutePath,
+                outElf.absolutePath,
+                objFile.absolutePath
+            )
+        }
+    }
 }
 
 val releaseKeystorePath: String? = System.getenv("SIGNING_KEYSTORE_PATH")
@@ -16,8 +56,8 @@ android {
         applicationId = "cn.autohack.coolui"
         minSdk = 17
         targetSdk = 22
-        versionCode = 3
-        versionName = "2.0.0"
+        versionCode = 20
+        versionName = "3.2.13"
     }
 
     signingConfigs {
@@ -50,6 +90,20 @@ android {
     lint {
         disable += setOf("ExpiredTargetSdkVersion", "OldTargetApi")
         abortOnError = false
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val capName = variant.name.replaceFirstChar { it.uppercaseChar() }
+        val taskProvider = tasks.register<BuildArmv7HelperTask>("buildWaaAp0Ctl$capName") {
+            helperScript.set(rootProject.layout.projectDirectory.file("tools/build_armv7_static.py"))
+            sourceFile.set(layout.projectDirectory.file("src/main/jni/waa_ap0_ctl.c"))
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(
+            taskProvider,
+            BuildArmv7HelperTask::outputDir
+        )
     }
 }
 

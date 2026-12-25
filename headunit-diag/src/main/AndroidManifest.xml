@@ -5,6 +5,12 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="io.github.zansatsu0.hondadsp.permission.SHARED_AP_STATE" />
 
     <application
         android:allowBackup="false"
@@ -21,5 +27,24 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".WaaFlightRecorderService"
+            android:enabled="true"
+            android:exported="false" />
+
+        <receiver
+            android:name=".DiagBootReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="com.honda.displayaudio.system.action.ADA_STARTED" />
+                <action android:name="com.mitsubishielectric.ada.appservice.powermanager.ACTION_HMI_SERVICE_PRE_STOP" />
+                <action android:name="com.mitsubishielectric.ada.appservice.powermanager.ACTION_HMI_SERVICE_RESTART" />
+                <action android:name="io.github.zansatsu0.headunitdiag.ACTION_RUN_PROBE" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

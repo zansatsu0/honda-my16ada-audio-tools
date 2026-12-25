@@ -4,17 +4,29 @@ build/
 **/build/
 local.properties
 
-# Android binaries & signing material (never commit APKs or keystores)
+# Android binaries & signing material (never commit APKs, compiled helpers, or keystores)
 *.apk
 *.aab
 *.ap_
 *.dex
 *.class
+*.o
 *.jks
 *.keystore
 *.p12
 *.pem
 key.properties
+
+# Runtime secrets & tokens
+relay_secrets.json
+*.token
+.ota_token
+.adbkey
+.adbkey.pub
+
+# Python cache
+__pycache__/
+*.pyc
 
 # Captured device dumps & proprietary pulls
 inspect/

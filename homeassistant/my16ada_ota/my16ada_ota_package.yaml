@@ -1,0 +1,101 @@
+---
+# Home Assistant Package: Honda MY16ADA 24/7 Driveway OTA Auto-Pusher
+# Example install path: /config/my16ada_ota/my16ada_ota_package.yaml
+#
+# Configuration required before enabling:
+#   1. Replace 192.0.2.10 below with your head unit's static DHCP IPv4 address.
+#   2. Replace notify.mobile_app_your_phone with your Home Assistant mobile app
+#      notify action (or remove the mobile notify step to keep persistent UI notifications only).
+#   3. Place your shared OTA secret in /config/my16ada_ota/.ota_token (chmod 600)
+#      matching the MY16ADA_OTA_TOKEN used when building :headunit-diag.
+
+input_boolean:
+  my16ada_ota_auto_push:
+    name: "MY16ADA Auto-Push Staged APKs"
+    icon: mdi:car-wireless
+    initial: true
+
+input_text:
+  my16ada_ota_last_result:
+    name: "MY16ADA Last OTA Result"
+    icon: mdi:package-up
+    max: 255
+
+shell_command:
+  my16ada_ota_sync: "MY16ADA_IP=192.0.2.10 /usr/local/bin/python3 /config/my16ada_ota/my16ada_ota_sync.py"
+
+command_line:
+  - binary_sensor:
+      name: "MY16ADA Head Unit Online"
+      unique_id: my16ada_head_unit_online
+      device_class: connectivity
+      command: "MY16ADA_IP=192.0.2.10 /usr/local/bin/python3 /config/my16ada_ota/my16ada_ota_sync.py --probe"
+      payload_on: "ON"
+      payload_off: "OFF"
+      scan_interval: 8
+      command_timeout: 3
+
+script:
+  my16ada_ota_push_now:
+    alias: "MY16ADA - Check & Push Staged APKs Now"
+    icon: mdi:cellphone-arrow-down
+    mode: single
+    sequence:
+      - action: shell_command.my16ada_ota_sync
+        response_variable: ota_res
+        continue_on_error: true
+      - variables:
+          ota_raw: "{{ ota_res.get('stdout', '{}') if ota_res is mapping else '{}' }}"
+          ota_json: "{{ ota_raw | from_json({'status': 'error', 'message': 'Invalid JSON from my16ada_ota_sync.py'}) }}"
+          ota_status: "{{ ota_json.get('status', 'error') }}"
+          ota_msg: "{{ ota_json.get('message', 'No message') }}"
+      - if:
+          - condition: template
+            value_template: "{{ ota_status in ['updated', 'error'] }}"
+        then:
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.my16ada_ota_last_result
+            data:
+              value: "{{ (now().strftime('%m-%d %H:%M ') ~ ota_msg)[:255] }}"
+          - action: notify.mobile_app_your_phone
+            data:
+              title: >-
+                {{ 'MY16ADA APKs Updated' if ota_status == 'updated' else 'MY16ADA OTA Error' }}
+              message: "{{ ota_msg }}"
+              data:
+                tag: "my16ada_ota"
+                channel: "MY16ADA OTA"
+                importance: "high"
+                ttl: 0
+                priority: "high"
+          - action: persistent_notification.create
+            data:
+              notification_id: "my16ada_ota_last"
+              title: >-
+                {{ 'MY16ADA APKs Updated' if ota_status == 'updated' else 'MY16ADA OTA Error' }}
+              message: "{{ ota_msg }}"
+
+automation:
+  - id: my16ada_ota_auto_push_when_online
+    alias: "MY16ADA - Auto-Push Staged APKs When Car Online"
+    description: >-
+      Triggers immediately when MY16ADA headunit-diag (:8088) comes online on
+      driveway Wi-Fi (and re-checks every 1 minute while online for fast retries
+      or freshly published builds). Silent when already up to date.
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.my16ada_head_unit_online
+        to: "on"
+      - trigger: time_pattern
+        minutes: "/1"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.my16ada_ota_auto_push
+        state: "on"
+      - condition: state
+        entity_id: binary_sensor.my16ada_head_unit_online
+        state: "on"
+    actions:
+      - action: script.my16ada_ota_push_now

@@ -1,12 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <permission
+        android:name="io.github.zansatsu0.hondadsp.permission.SHARED_AP_STATE"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="io.github.zansatsu0.hondadsp.permission.SHARED_AP_STATE" />
+
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
 
     <application
         android:allowBackup="false"
-        android:label="Honda DSP Studio"
+        android:label="Honda Control Studio"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
 
         <meta-data
@@ -14,7 +26,7 @@
             android:value="true" />
         <meta-data
             android:name="xposeddescription"
-            android:value="Honda MY16ADA Floating DSP Studio (Gateway Amp + ViPER4Android + AA Stereo Guidance + Auto LP0 V4A Refresh)" />
+            android:value="Honda MY16ADA Control Studio (Wireless AA 5 GHz Direct Bridge, Fused A/C + DSP + CAR Overlays, B-CAN Climate, Vehicle Settings, LaneWatch/Display, Gateway Amp, Default Startup Volume, ViPER4Android, AA Stereo Guidance &amp; Hands-Free Call Guards)" />
         <meta-data
             android:name="xposedminversion"
             android:value="54" />
@@ -34,13 +46,29 @@
             android:enabled="true"
             android:exported="false" />
 
+        <service
+            android:name=".WirelessAaService"
+            android:enabled="true"
+            android:exported="false" />
+
         <receiver
             android:name=".BootReceiver"
             android:enabled="true"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="com.honda.displayaudio.system.action.ADA_STARTED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".SharedApRequestReceiver"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="io.github.zansatsu0.hondadsp.permission.SHARED_AP_STATE">
+            <intent-filter>
+                <action android:name="io.github.zansatsu0.hondadsp.waa.QUERY_AP" />
             </intent-filter>
         </receiver>
     </application>
